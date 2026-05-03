@@ -57,15 +57,27 @@ TOP_K_QUERY   = int(os.getenv("TOP_K_QUERY", "4"))
 # Chargement des modèles
 # =============================================================================
 
-print("Chargement du modèle YOLO...")
-yolo_model = YOLO(str(YOLO_MODEL_PATH))
-print("Modèle YOLO prêt.")
-
-print("Chargement du modèle d'embedding...")
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
-print("Modèle d'embedding prêt.")
-
+_yolo_model = None
+_embedder   = None
 vector_store: list[dict] = []
+
+
+def get_yolo() -> YOLO:
+    global _yolo_model
+    if _yolo_model is None:
+        print("Chargement du modèle YOLO...")
+        _yolo_model = YOLO(str(YOLO_MODEL_PATH))
+        print("Modèle YOLO prêt.")
+    return _yolo_model
+
+
+def get_embedder() -> SentenceTransformer:
+    global _embedder
+    if _embedder is None:
+        print("Chargement du modèle d'embedding...")
+        _embedder = SentenceTransformer("all-MiniLM-L6-v2")
+        print("Modèle d'embedding prêt.")
+    return _embedder
 
 
 # =============================================================================
@@ -127,7 +139,7 @@ def get_maladie_from_db(label_brut: str) -> dict | None:
 
 def run_yolo(image: Image.Image) -> tuple[list, str]:
     """Détection + image annotée base64."""
-    results       = yolo_model.predict(source=image, conf=CONFIDENCE_THRESHOLD, verbose=False)
+    results       = get_yolo().predict(source=image, conf=CONFIDENCE_THRESHOLD, verbose=False)
     annotated_rgb = results[0].plot()[:, :, ::-1]
     buf = io.BytesIO()
     Image.fromarray(annotated_rgb).save(buf, format="PNG")
@@ -136,7 +148,7 @@ def run_yolo(image: Image.Image) -> tuple[list, str]:
 
 def run_yolo_light(image: Image.Image) -> list:
     """Détection seule, sans image annotée."""
-    return yolo_model.predict(source=image, conf=CONFIDENCE_THRESHOLD, verbose=False)
+    return get_yolo().predict(source=image, conf=CONFIDENCE_THRESHOLD, verbose=False)
 
 
 # =============================================================================
@@ -161,7 +173,7 @@ def chunk_text(text: str) -> list[str]:
 
 
 def get_embedding(text: str) -> list[float]:
-    return embedder.encode(text).tolist()
+    return get_embedder().encode(text).tolist()
 
 
 def cosine_similarity(a: list[float], b: list[float]) -> float:
@@ -246,7 +258,7 @@ def _detect_core(image: Image.Image, include_image: bool) -> tuple[dict, int]:
     boxes      = results[0].boxes
     best_idx   = int(boxes.conf.argmax())
     confidence = float(boxes.conf[best_idx])
-    label_brut = yolo_model.names[int(boxes.cls[best_idx])]
+    label_brut = get_yolo().names[int(boxes.cls[best_idx])]
 
     if confidence < CONFIDENCE_THRESHOLD:
         return {**base,
@@ -365,6 +377,9 @@ def query():
     question = (body.get("question") or "").strip()
     if not question:
         return jsonify({"error": "Champ 'question' manquant"}), 400
+    # Indexation automatique à la première requête
+    if not vector_store:
+        auto_index()
     if not vector_store:
         return jsonify({"error": "Aucun document indexé."}), 400
     query_emb  = get_embedding(question)
@@ -630,11 +645,8 @@ def delete_document(doc_id: int):
 # =============================================================================
 
 # =============================================================================
-# Indexation au démarrage — fonctionne avec "python app.py" ET gunicorn
+# Indexation — déclenchée à la première requête /api/query
 # =============================================================================
-
-# Appelé au niveau module → s'exécute dans TOUS les cas (gunicorn inclus)
-auto_index()
 
 # =============================================================================
 # Point d'entrée (développement local uniquement)
