@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Détection — CacaoAI</title>
+  <link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg:        #0d1a0f;
+      --surface:   #132016;
+      --border:    #1e3323;
+      --accent:    #4ade80;
+      --accent2:   #86efac;
+      --warn:      #fbbf24;
+      --danger:    #f87171;
+      --text:      #e2f0e5;
+      --muted:     #6b8f72;
+      --radius:    12px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Syne', sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow-x: hidden;
+    }
+
+    /* Grain overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+      pointer-events: none;
+      z-index: 0;
+      opacity: .4;
+    }
+
+    header {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 40px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.3rem;
+      font-weight: 800;
+      letter-spacing: -.5px;
+    }
+
+    .logo-dot {
+      width: 10px; height: 10px;
+      background: var(--accent);
+      border-radius: 50%;
+      animation: pulse 2s ease-in-out infinite;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: .5; transform: scale(1.4); }
+    }
+
+    .badge {
+      font-family: 'DM Mono', monospace;
+      font-size: .7rem;
+      background: var(--border);
+      border: 1px solid var(--accent);
+      color: var(--accent);
+      padding: 4px 10px;
+      border-radius: 20px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+    }
+
+    main {
+      position: relative;
+      z-index: 1;
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+      padding: 32px 40px;
+      max-width: 1200px;
+      margin: 0 auto;
+      width: 100%;
+    }
+
+    .panel {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 28px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .panel-title {
+      font-size: .7rem;
+      font-family: 'DM Mono', monospace;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Drop zone */
+    #drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: all .25s ease;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      min-height: 220px;
+      justify-content: center;
+    }
+
+    #drop-zone:hover, #drop-zone.drag-over {
+      border-color: var(--accent);
+      background: rgba(74, 222, 128, .04);
+    }
+
+    #drop-zone svg { opacity: .4; transition: opacity .25s; }
+    #drop-zone:hover svg { opacity: .9; }
+
+    .drop-label {
+      font-size: .9rem;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .drop-label span {
+      color: var(--accent);
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: underline;
+      text-decoration-color: transparent;
+      transition: text-decoration-color .2s;
+    }
+    .drop-label span:hover { text-decoration-color: var(--accent); }
+
+    #file-input { display: none; }
+
+    /* Preview */
+    #preview-wrap {
+      position: relative;
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: none;
+    }
+
+    #preview-img {
+      width: 100%;
+      max-height: 320px;
+      object-fit: contain;
+      background: #0a120b;
+      display: block;
+    }
+
+    .img-remove {
+      position: absolute;
+      top: 8px; right: 8px;
+      background: rgba(0,0,0,.6);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      color: var(--text);
+      cursor: pointer;
+      padding: 4px 8px;
+      font-size: .75rem;
+      font-family: 'DM Mono', monospace;
+      transition: background .2s;
+    }
+    .img-remove:hover { background: rgba(248, 113, 113, .3); border-color: var(--danger); }
+
+    /* Btn */
+    #detect-btn {
+      background: var(--accent);
+      color: #0d1a0f;
+      border: none;
+      border-radius: var(--radius);
+      padding: 14px 24px;
+      font-family: 'Syne', sans-serif;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all .2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      letter-spacing: .3px;
+    }
+
+    #detect-btn:hover:not(:disabled) {
+      background: var(--accent2);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 24px rgba(74,222,128,.25);
+    }
+
+    #detect-btn:disabled {
+      opacity: .4;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    /* Spinner */
+    .spinner {
+      width: 18px; height: 18px;
+      border: 2px solid rgba(13,26,15,.3);
+      border-top-color: #0d1a0f;
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      display: none;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Result panel */
+    #result-area {
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      min-height: 300px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .empty-state svg { opacity: .2; }
+    .empty-state p { font-size: .85rem; line-height: 1.6; }
+
+    /* Annotated image */
+    #annotated-wrap {
+      border-radius: var(--radius);
+      overflow: hidden;
+      display: none;
+    }
+
+    #annotated-img {
+      width: 100%;
+      max-height: 280px;
+      object-fit: contain;
+      background: #0a120b;
+      display: block;
+    }
+
+    /* Detection card */
+    .det-card {
+      background: rgba(74,222,128,.06);
+      border: 1px solid rgba(74,222,128,.2);
+      border-radius: var(--radius);
+      padding: 16px 20px;
+      display: none;
+    }
+
+    .det-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+
+    .det-name {
+      font-size: 1.15rem;
+      font-weight: 700;
+      color: var(--accent);
+    }
+
+    .conf-badge {
+      font-family: 'DM Mono', monospace;
+      font-size: .8rem;
+      padding: 4px 10px;
+      border-radius: 20px;
+      background: rgba(74,222,128,.12);
+      border: 1px solid rgba(74,222,128,.3);
+      color: var(--accent);
+    }
+
+    .det-label {
+      font-family: 'DM Mono', monospace;
+      font-size: .72rem;
+      color: var(--muted);
+      margin-bottom: 16px;
+    }
+
+    .info-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .info-section {}
+
+    .info-section h4 {
+      font-size: .68rem;
+      font-family: 'DM Mono', monospace;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+
+    .info-section p {
+      font-size: .85rem;
+      line-height: 1.6;
+      color: var(--text);
+    }
+
+    .tag-list {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .tag {
+      font-size: .75rem;
+      font-family: 'DM Mono', monospace;
+      padding: 4px 10px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--bg);
+    }
+
+    /* Alert */
+    .alert {
+      border-radius: var(--radius);
+      padding: 14px 18px;
+      font-size: .85rem;
+      line-height: 1.5;
+      display: none;
+    }
+
+    .alert.warn {
+      background: rgba(251,191,36,.07);
+      border: 1px solid rgba(251,191,36,.3);
+      color: var(--warn);
+    }
+
+    .alert.danger {
+      background: rgba(248,113,113,.07);
+      border: 1px solid rgba(248,113,113,.3);
+      color: var(--danger);
+    }
+
+    /* Status bar */
+    #status-bar {
+      position: relative;
+      z-index: 1;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 12px 40px;
+      border-top: 1px solid var(--border);
+      font-family: 'DM Mono', monospace;
+      font-size: .7rem;
+      color: var(--muted);
+    }
+
+    .status-dot {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    .status-dot.ok { background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+    .status-dot.err { background: var(--danger); }
+
+    @media (max-width: 720px) {
+      main { grid-template-columns: 1fr; padding: 20px; }
+      header { padding: 16px 20px; }
+      #status-bar { padding: 12px 20px; }
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-dot"></div>
+    CacaoAI
+  </div>
+  <span class="badge">Test Détection</span>
+</header>
+
+<main>
+  <!-- Panneau gauche : upload -->
+  <div class="panel">
+    <span class="panel-title">01 — Image source</span>
+
+    <div id="drop-zone">
+      <svg width="48" height="48" fill="none" viewBox="0 0 24 24" stroke="#4ade80" stroke-width="1.2">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+      </svg>
+      <p class="drop-label">
+        Glissez une image ici<br>
+        ou <span id="browse-btn">parcourez vos fichiers</span>
+      </p>
+      <p style="font-family:'DM Mono',monospace;font-size:.68rem;color:var(--muted)">JPG · PNG · WEBP</p>
+    </div>
+
+    <input type="file" id="file-input" accept="image/*" />
+
+    <div id="preview-wrap">
+      <img id="preview-img" alt="Aperçu" />
+      <button class="img-remove" id="remove-btn">✕ Retirer</button>
+    </div>
+
+    <button id="detect-btn" disabled>
+      <div class="spinner" id="spinner"></div>
+      <svg id="btn-icon" width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round"
+          d="M21 21l-4.35-4.35M17 11A6 6 0 115 11a6 6 0 0112 0z"/>
+      </svg>
+      Analyser l'image
+    </button>
+  </div>
+
+  <!-- Panneau droit : résultats -->
+  <div class="panel">
+    <span class="panel-title">02 — Résultats</span>
+
+    <div id="result-area">
+      <div class="empty-state" id="empty-state">
+        <svg width="56" height="56" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1">
+          <path stroke-linecap="round" stroke-linejoin="round"
+            d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z"/>
+        </svg>
+        <p>Chargez une image de feuille<br>ou de cabosse de cacao pour<br>lancer l'analyse.</p>
+      </div>
+
+      <div id="annotated-wrap">
+        <img id="annotated-img" alt="Image annotée" />
+      </div>
+
+      <div class="alert warn" id="alert-warn"></div>
+      <div class="alert danger" id="alert-err"></div>
+
+      <div class="det-card" id="det-card">
+        <div class="det-header">
+          <span class="det-name" id="det-name">—</span>
+          <span class="conf-badge" id="det-conf">—</span>
+        </div>
+        <div class="det-label" id="det-label">—</div>
+
+        <div class="info-grid">
+          <div class="info-section" id="sec-resume" style="display:none">
+            <h4>Résumé</h4>
+            <p id="det-resume"></p>
+          </div>
+          <div class="info-section" id="sec-causes" style="display:none">
+            <h4>Causes</h4>
+            <div class="tag-list" id="det-causes"></div>
+          </div>
+          <div class="info-section" id="sec-consequences" style="display:none">
+            <h4>Conséquences</h4>
+            <div class="tag-list" id="det-consequences"></div>
+          </div>
+          <div class="info-section" id="sec-traitements" style="display:none">
+            <h4>Traitements</h4>
+            <div class="tag-list" id="det-traitements"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<div id="status-bar">
+  <div class="status-dot" id="api-dot"></div>
+  <span id="api-status">Vérification API...</span>
+</div>
+
+<script>
+  const API = '';  // même origine que Flask
+
+  // ── Éléments ──────────────────────────────────────────────────────────────
+  const dropZone     = document.getElementById('drop-zone');
+  const fileInput    = document.getElementById('file-input');
+  const browseBtn    = document.getElementById('browse-btn');
+  const previewWrap  = document.getElementById('preview-wrap');
+  const previewImg   = document.getElementById('preview-img');
+  const removeBtn    = document.getElementById('remove-btn');
+  const detectBtn    = document.getElementById('detect-btn');
+  const spinner      = document.getElementById('spinner');
+  const btnIcon      = document.getElementById('btn-icon');
+  const emptyState   = document.getElementById('empty-state');
+  const annotatedW   = document.getElementById('annotated-wrap');
+  const annotatedImg = document.getElementById('annotated-img');
+  const alertWarn    = document.getElementById('alert-warn');
+  const alertErr     = document.getElementById('alert-err');
+  const detCard      = document.getElementById('det-card');
+  const apiDot       = document.getElementById('api-dot');
+  const apiStatus    = document.getElementById('api-status');
+
+  let currentFile = null;
+
+  // ── Status API ────────────────────────────────────────────────────────────
+  async function checkStatus() {
+    try {
+      const r = await fetch(`${API}/api/status`);
+      const d = await r.json();
+      const ok = d.groq_connected;
+      apiDot.className = 'status-dot ' + (ok ? 'ok' : 'err');
+      apiStatus.textContent = ok
+        ? `API connectée · Modèle : ${d.chat_model} · ${d.chunks_indexed} chunks indexés`
+        : 'API Groq non disponible — vérifiez la clé API';
+    } catch {
+      apiDot.className = 'status-dot err';
+      apiStatus.textContent = 'Impossible de joindre le serveur Flask (port 5000)';
+    }
+  }
+  checkStatus();
+
+  // ── Upload ────────────────────────────────────────────────────────────────
+  browseBtn.addEventListener('click', () => fileInput.click());
+
+  dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+  dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+  dropZone.addEventListener('drop', e => {
+    e.preventDefault();
+    dropZone.classList.remove('drag-over');
+    const file = e.dataTransfer.files[0];
+    if (file && file.type.startsWith('image/')) loadFile(file);
+  });
+
+  fileInput.addEventListener('change', () => {
+    if (fileInput.files[0]) loadFile(fileInput.files[0]);
+  });
+
+  function loadFile(file) {
+    currentFile = file;
+    const url = URL.createObjectURL(file);
+    previewImg.src = url;
+    previewWrap.style.display = 'block';
+    dropZone.style.display = 'none';
+    detectBtn.disabled = false;
+    resetResults();
+  }
+
+  removeBtn.addEventListener('click', () => {
+    currentFile = null;
+    previewImg.src = '';
+    previewWrap.style.display = 'none';
+    dropZone.style.display = 'flex';
+    detectBtn.disabled = true;
+    fileInput.value = '';
+    resetResults();
+  });
+
+  // ── Détection ─────────────────────────────────────────────────────────────
+  detectBtn.addEventListener('click', async () => {
+    if (!currentFile) return;
+
+    setLoading(true);
+    resetResults();
+
+    const fd = new FormData();
+    fd.append('image', currentFile);
+
+    try {
+      const r = await fetch(`${API}/api/detect`, { method: 'POST', body: fd });
+      const d = await r.json();
+      renderResult(d, r.status);
+    } catch (err) {
+      showAlert(alertErr, '⚠ Erreur réseau : impossible de joindre le serveur Flask.');
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  function renderResult(d, status) {
+    emptyState.style.display = 'none';
+
+    // Image annotée
+    if (d.image_annotee) {
+      annotatedImg.src = 'data:image/png;base64,' + d.image_annotee;
+      annotatedW.style.display = 'block';
+    }
+
+    if (d.error && !d.maladie) {
+      if (status === 404) showAlert(alertErr, d.error);
+      else showAlert(alertWarn, d.error);
+      return;
+    }
+
+    // Carte maladie
+    detCard.style.display = 'block';
+    document.getElementById('det-name').textContent  = d.maladie || '—';
+    document.getElementById('det-conf').textContent  = d.detection
+      ? (d.detection.confiance * 100).toFixed(1) + ' %'
+      : '—';
+    document.getElementById('det-label').textContent = d.detection
+      ? 'Label YOLO : ' + d.detection.label_brut
+      : '';
+
+    setSection('sec-resume',       'det-resume',       d.resume,       'text');
+    setSection('sec-causes',       'det-causes',       d.causes,       'tags');
+    setSection('sec-consequences', 'det-consequences', d.consequences, 'tags');
+    setSection('sec-traitements',  'det-traitements',  d.traitements,  'tags');
+  }
+
+  function setSection(secId, elId, data, type) {
+    const sec = document.getElementById(secId);
+    const el  = document.getElementById(elId);
+    if (!data || (Array.isArray(data) && !data.length)) { sec.style.display = 'none'; return; }
+    sec.style.display = 'block';
+    if (type === 'text') {
+      el.textContent = data;
+    } else {
+      el.innerHTML = data.map(t => `<span class="tag">${t}</span>`).join('');
+    }
+  }
+
+  function showAlert(el, msg) {
+    emptyState.style.display = 'none';
+    el.textContent = msg;
+    el.style.display = 'block';
+  }
+
+  function resetResults() {
+    emptyState.style.display      = 'flex';
+    annotatedW.style.display      = 'none';
+    detCard.style.display         = 'none';
+    alertWarn.style.display       = 'none';
+    alertErr.style.display        = 'none';
+  }
+
+  function setLoading(on) {
+    detectBtn.disabled  = on;
+    spinner.style.display  = on ? 'block' : 'none';
+    btnIcon.style.display  = on ? 'none'  : 'block';
+  }
+</script>
+</body>
+</html>
